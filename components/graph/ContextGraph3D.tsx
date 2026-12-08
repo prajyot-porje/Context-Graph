@@ -689,6 +689,7 @@ export default function ContextGraph3D({
               <span
                 key={lbl.id}
                 className="cg-graph-label"
+                data-node-id={lbl.id}
                 data-tier={isRoot ? "root" : isAgency ? "agency" : "leaf"}
                 data-selected={isSelected || undefined}
                 data-hovered={isHovered || undefined}

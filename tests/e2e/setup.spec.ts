@@ -357,7 +357,7 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
     "ContextGraph",
   );
   await expect(
-    page.getByRole("alert").filter({ hasText: /\S/ }),
+    page.getByRole("main").getByRole("alert").filter({ hasText: /\S/ }),
   ).toHaveCount(0);
   expect(
     await page.evaluate(

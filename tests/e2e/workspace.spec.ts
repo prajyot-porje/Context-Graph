@@ -1,6 +1,21 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 const origin = "http://127.0.0.1:3100";
+async function labelPositions(page: Page) {
+  return page.locator(".cg-graph-label").evaluateAll(async (elements) => {
+    await Promise.all(
+      elements.flatMap((element) =>
+        element
+          .getAnimations()
+          .map((animation) => animation.finished.catch(() => {})),
+      ),
+    );
+    return elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { id: element.getAttribute("data-node-id"), x: rect.x, y: rect.y };
+    });
+  });
+}
 async function account(page: Page) {
   const email = "workspace-" + randomBytes(6).toString("hex") + "@example.test";
   const send = await page.request.post("/api/account/send", {
@@ -131,15 +146,15 @@ test("unified navigation, initial graph fit, camera restoration, settings dismis
     ),
   ).toBeTruthy();
   await page.screenshot({ path: "output/playwright/workspace-graph-dark.png" });
-  const unzoomed = await page
-    .locator(".cg-graph-label")
-    .first()
-    .getAttribute("style");
+  const zoomLabel = page.locator('.cg-graph-label[data-tier="root"]');
+  await expect(zoomLabel).toHaveCount(1);
+  const unzoomed = await zoomLabel.getAttribute("style");
   await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect
-    .poll(() => page.locator(".cg-graph-label").first().getAttribute("style"))
-    .not.toBe(unzoomed);
-  const before = await page.locator(".cg-graph-label").first().boundingBox();
+  await expect.poll(() => zoomLabel.getAttribute("style")).not.toBe(unzoomed);
+  const before = await labelPositions(page);
+  expect(before.length).toBeGreaterThan(1);
+  expect(before.every((label) => label.id)).toBeTruthy();
+  expect(new Set(before.map((label) => label.id)).size).toBe(before.length);
   await page.getByRole("link", { name: "Notes", exact: true }).click();
   const scroll = page.getByTestId("notes-scroll");
   await expect(scroll, "URL after choosing Notes: " + page.url()).toBeVisible();
@@ -198,20 +213,38 @@ test("unified navigation, initial graph fit, camera restoration, settings dismis
     page.getByRole("complementary", { name: "Saved note details" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close note details" }).click();
+  // Reads may return the same nodes in a different order. View restoration
+  // must follow their identities rather than their position in that response.
+  await page.route("**/api/context", async (route) => {
+    const response = await route.fetch();
+    const context = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...context, nodes: [...context.nodes].reverse() },
+    });
+  });
+  const heading = page.getByTestId("notes-scroll").getByRole("heading").first();
+  const originalHeading = await heading.innerText();
+  await page
+    .getByRole("button", { name: "Refresh context", exact: true })
+    .click();
+  await expect(heading).not.toHaveText(originalHeading);
   await page.getByRole("link", { name: "Graph", exact: true }).click();
   await expect(graph).toHaveAttribute("data-settled", "true");
   await expect
     .poll(async () => {
-      const restored = await page
-        .locator(".cg-graph-label")
-        .first()
-        .boundingBox();
-      return restored && before
-        ? Math.max(
-            Math.abs(restored.x - before.x),
-            Math.abs(restored.y - before.y),
-          )
-        : Infinity;
+      const restored = await labelPositions(page);
+      return Math.max(
+        ...before.map((label) => {
+          const current = restored.find((next) => next.id === label.id);
+          return current
+            ? Math.max(
+                Math.abs(current.x - label.x),
+                Math.abs(current.y - label.y),
+              )
+            : Infinity;
+        }),
+      );
     })
     .toBeLessThan(2);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
