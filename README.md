@@ -8,6 +8,10 @@ Sign in → choose Claude or ChatGPT → configure the connector → copy the se
 
 Connecting does not expose a client's native memories to our server. The client proposes information available in its conversation; no complete export is promised. Imports are drafts until saved on the website. A compact manual context editor and line-based paste/export path are available when a client has no useful memories or cannot connect. Existing accounts with meaningful context open the dashboard directly.
 
+## Workspace navigation
+
+Graph and Notes are separate sidebar views of the same saved context. The sidebar also keeps your context scopes, import/resume action, Connections, capture status, Settings, and theme control together. Returning users manage clients in Connections; new accounts retain the focused setup flow. Settings opens in a closable dialog over the current workspace and asks before discarding unsaved profile edits. The graph fits initially and restores your camera when you return during the same application session.
+
 ## Development
 
 Use Node.js 22.13+ (or current Node.js 24 LTS), npm, and a Supabase PostgreSQL database. Better Auth owns identity; app queries run on the server through typed pg helpers in lib/db.ts. No browser access to private Supabase tables is needed.

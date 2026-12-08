@@ -46,11 +46,17 @@ const names = {
 export default function SetupClient({
   initial,
   appUrl,
+  embedded = false,
+  onBusyChange,
 }: {
   initial: SetupStatus;
   appUrl: string;
+  embedded?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
+  const PageTag = embedded ? "div" : "main";
+  const IntroTitle = embedded ? "h2" : "h1";
   const [status, setStatus] = useState(initial),
     [mode, setMode] = useState<
       "choose" | "manual" | "export" | "client" | "other"
@@ -68,6 +74,9 @@ export default function SetupClient({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   const selectedAttempt = useRef(initial.run?.id);
   const actionPending = useRef(false);
   const navigating = useRef(false);
@@ -249,31 +258,33 @@ export default function SetupClient({
       run?.provider === "export") &&
     !review;
   return (
-    <main className={s.page}>
-      <header
-        className={s.header}
-        onClickCapture={(e) => {
-          if (busy) e.preventDefault();
-        }}
-        inert={busy}
-      >
-        <Link
-          href={status.dashboardAccessible ? "/dashboard" : "/"}
-          className={s.logo}
+    <PageTag className={s.page + (embedded ? " " + s.embedded : "")}>
+      {!embedded && (
+        <header
+          className={s.header}
+          onClickCapture={(e) => {
+            if (busy) e.preventDefault();
+          }}
+          inert={busy}
         >
-          <Brand />
-        </Link>
-        <div className={s.headerActions}>
-          {status.dashboardAccessible && (
-            <Link href="/dashboard">Back to dashboard</Link>
-          )}
-          <ThemeToggle minimal />
-        </div>
-      </header>
+          <Link
+            href={status.dashboardAccessible ? "/dashboard" : "/"}
+            className={s.logo}
+          >
+            <Brand />
+          </Link>
+          <div className={s.headerActions}>
+            {status.dashboardAccessible && (
+              <Link href="/dashboard">Back to dashboard</Link>
+            )}
+            <ThemeToggle minimal />
+          </div>
+        </header>
+      )}
       <div className={s.flowLayout}>
         {choosing && !review && (
           <div className={s.flowIntro}>
-            <h1>Your context. Ready for your next AI.</h1>
+            <IntroTitle>Your context. Ready for your next AI.</IntroTitle>
             <p>
               {review
                 ? "One final review before these notes join your context."
@@ -543,6 +554,6 @@ export default function SetupClient({
           </footer>
         </section>
       </div>
-    </main>
+    </PageTag>
   );
 }

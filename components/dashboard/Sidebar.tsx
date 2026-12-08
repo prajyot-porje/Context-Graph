@@ -1,454 +1,365 @@
 "use client";
-
-import { useState, useMemo, useEffect } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { cn } from "@/lib/utils";
-import { useGraph } from "@/components/providers/GraphProvider";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  computeDepths,
-  sortNodesHierarchically,
-  buildNodeTree,
-  TreeNode,
-} from "@/lib/graph-utils";
-import { Skeleton } from "@/components/ui/Skeleton";
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Folder,
+  GitFork,
+  Import,
+  LogOut,
+  Network,
+  NotebookText,
+  Plug,
+  Settings,
+  X,
+} from "lucide-react";
+import { useSession, signOut } from "@/lib/auth-client";
+import { useGraph } from "@/components/providers/GraphProvider";
+import { useWorkspace } from "@/components/providers/WorkspaceProvider";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import type { ContextNode } from "@/types";
 
-// ── Inline thin-line SVGs (no Lucide) ─────────────────────────────────────────
-
-function IconSettings({ size = 13 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
-function IconChevronRight({ size = 10 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <polyline points="9 18 15 12 9 6" />
-    </svg>
-  );
-}
-
-function IconChevronDown({ size = 10 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  );
-}
-
-function IconUser({ size = 11 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-
-function IconBriefcase({ size = 11 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-      <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-    </svg>
-  );
-}
-
-function IconBox({ size = 11 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-    </svg>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface SidebarProps {
-  isOpen: boolean;
-  onClose: () => void;
-  selectedNodeId: string | null;
-  onSelectNode: (id: string | null) => void;
-  mobileSidebarOpen?: boolean;
-  setMobileSidebarOpen?: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-export function Sidebar({
-  isOpen,
-  onClose,
-  selectedNodeId,
-  onSelectNode,
-  mobileSidebarOpen = false,
-  setMobileSidebarOpen,
-}: SidebarProps) {
+export function Sidebar() {
   const pathname = usePathname();
-  const { nodes, isLoading } = useGraph();
-  const [nodesLoading, setNodesLoading] = useState(true);
-
+  const router = useRouter();
+  const { data: session } = useSession();
+  const { nodes, isLoading, error, selectedNodeId, setSelectedNodeId } =
+    useGraph();
+  const {
+    status,
+    activeView,
+    setActiveView,
+    mobileOpen,
+    setMobileOpen,
+    collapsedScopes,
+    toggleScope,
+    setNoteId,
+  } = useWorkspace();
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  const profile = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!isLoading) {
-      setNodesLoading(false);
-    }
-  }, [isLoading]);
-
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => {
-    if (typeof window === "undefined") return new Set();
-    try {
-      const stored = localStorage.getItem("cg-sidebar-collapsed");
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
-
-  const toggleCollapsed = (nodeId: string) => {
-    setCollapsedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(nodeId)) {
-        next.delete(nodeId);
-      } else {
-        next.add(nodeId);
+    if (!profileOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!profile.current?.contains(event.target as Node))
+        setProfileOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileOpen(false);
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [profileOpen]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    previousFocus.current = document.activeElement as HTMLElement;
+    sidebar.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
       }
-      localStorage.setItem("cg-sidebar-collapsed", JSON.stringify([...next]));
-      return next;
-    });
+      if (event.key === "Tab") {
+        const items = sidebar.current?.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled])",
+        );
+        if (!items?.length) return;
+        if (event.shiftKey && document.activeElement === items[0]) {
+          event.preventDefault();
+          items[items.length - 1].focus();
+        } else if (
+          !event.shiftKey &&
+          document.activeElement === items[items.length - 1]
+        ) {
+          event.preventDefault();
+          items[0].focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      previousFocus.current?.focus();
+    };
+  }, [mobileOpen, setMobileOpen]);
+  const view = activeView;
+  const navigation = [
+    {
+      href: "/dashboard?view=graph",
+      label: "Graph",
+      Icon: Network,
+      active: pathname === "/dashboard" && view !== "notes",
+    },
+    {
+      href: "/dashboard?view=notes",
+      label: "Notes",
+      Icon: NotebookText,
+      active: pathname === "/dashboard" && view === "notes",
+    },
+    {
+      href: "/connect",
+      label: "Connections",
+      Icon: Plug,
+      active: pathname === "/connect",
+    },
+  ];
+  const chooseScope = (node: ContextNode) => {
+    setNoteId(null);
+    setSelectedNodeId(node.id);
+    setMobileOpen(false);
+    if (pathname !== "/dashboard") router.push("/dashboard?view=graph");
   };
-
-  // Simplified context health — single score, no color bar
-  const healthScore = useMemo(() => {
-    if (nodes.length === 0) return 0;
-    const nodeCountScore = Math.min(nodes.length / 10, 1.0);
-    const sumRelevance = nodes.reduce((sum, n) => sum + (n.relevance || 0), 0);
-    const avgRelevance = sumRelevance / nodes.length;
-    const sumContentLen = nodes.reduce(
-      (sum, n) => sum + (n.content?.length || 0),
-      0,
-    );
-    const avgContentLen = sumContentLen / nodes.length;
-    const contentScore = Math.min(avgContentLen / 500, 1.0);
-    return Math.round(
-      (nodeCountScore * 0.3 + avgRelevance * 0.5 + contentScore * 0.2) * 100,
-    );
-  }, [nodes]);
-
-  function renderTreeNode(treeNode: TreeNode): React.ReactNode {
-    const { node, children, depth } = treeNode;
-    const hasChildren = children.length > 0;
-    const isCollapsed = collapsedIds.has(node.id);
-    const isSelected = selectedNodeId === node.id;
-
-    // Relevance dot — token colors
-    const dotColor =
-      node.relevance >= 0.7
-        ? "var(--accent)"
-        : node.relevance >= 0.4
-          ? "var(--warning)"
-          : "var(--text-disabled)";
-
-    // Node icon based on scope
-    let NodeIcon = IconBox;
-    if (node.scope === "me") NodeIcon = IconUser;
-    else if (node.scope === "agency" || node.scope.startsWith("agency/"))
-      NodeIcon = IconBriefcase;
-
+  const renderScope = (
+    node: ContextNode,
+    depth = 0,
+    ancestors = new Set<string>(),
+  ): ReactNode => {
+    if (ancestors.has(node.scope)) return null;
+    const children = nodes.filter((n) => n.parent_scope === node.scope);
+    const nextAncestors = new Set(ancestors).add(node.scope);
+    const collapsed = collapsedScopes.has(node.id);
     return (
-      <div key={node.id}>
-        {/* Node row */}
+      <li key={node.id}>
         <div
-          className="cg-sidebar-node"
-          onClick={() => {
-            onSelectNode(node.id);
-            if (typeof window !== "undefined" && window.innerWidth < 1024) {
-              onClose();
-              setMobileSidebarOpen?.(false);
-            }
-          }}
+          className="cg-scope-row"
           style={{
-            display: "flex",
-            alignItems: "center",
-            height: "34px",
-            paddingLeft: `${12 + depth * 16}px`,
-            paddingRight: "10px",
-            cursor: "pointer",
-            borderRadius: "var(--radius-sm)",
-            marginBottom: "1px",
-            position: "relative",
-            // Selected: subtle bg + left accent line
-            background: isSelected ? "rgba(255,255,255,0.04)" : "transparent",
-            borderLeft: isSelected
-              ? "2px solid var(--accent)"
-              : "2px solid transparent",
-          }}
-          onMouseEnter={(e) => {
-            if (!isSelected)
-              e.currentTarget.style.background = "rgba(255,255,255,0.02)";
-          }}
-          onMouseLeave={(e) => {
-            if (!isSelected) e.currentTarget.style.background = "transparent";
+            paddingInlineStart:
+              "calc(var(--space-2) + " +
+              Math.min(depth, 4) +
+              " * var(--space-3))",
           }}
         >
-          {/* Depth connector line */}
-          {depth > 0 && (
-            <div
-              style={{
-                position: "absolute",
-                left: `${12 + (depth - 1) * 16 + 7}px`,
-                top: 0,
-                bottom: "50%",
-                width: "1px",
-                background: "var(--border)",
-                pointerEvents: "none",
-              }}
-            />
-          )}
-
-          {/* Chevron toggle */}
-          {hasChildren ? (
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleCollapsed(node.id);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                marginRight: "4px",
-                color: "var(--text-muted)",
-                flexShrink: 0,
-              }}
+          {children.length > 0 ? (
+            <button
+              className="cg-scope-expander"
+              aria-label={(collapsed ? "Expand " : "Collapse ") + node.title}
+              aria-expanded={!collapsed}
+              onClick={() => toggleScope(node.id)}
             >
-              {isCollapsed ? (
-                <IconChevronRight size={10} />
+              {collapsed ? (
+                <ChevronRight size={14} />
               ) : (
-                <IconChevronDown size={10} />
+                <ChevronDown size={14} />
               )}
-            </span>
+            </button>
           ) : (
-            <span style={{ width: "14px", flexShrink: 0 }} />
+            <span className="cg-scope-spacer" />
           )}
-
-          {/* Scope icon */}
-          <span
-            style={{
-              marginRight: "6px",
-              flexShrink: 0,
-              color: isSelected ? "var(--text-secondary)" : "var(--text-muted)",
-            }}
+          <button
+            className="cg-scope-item"
+            aria-pressed={selectedNodeId === node.id}
+            onClick={() => chooseScope(node)}
+            title={node.title}
           >
-            <NodeIcon size={11} />
-          </span>
-
-          {/* Title */}
-          <span
-            style={{
-              fontSize: "12.5px",
-              color: isSelected
-                ? "var(--text-primary)"
-                : "var(--text-secondary)",
-              flex: 1,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              fontWeight: isSelected ? 500 : 400,
-            }}
-          >
-            {node.title}
-          </span>
-
-          {/* Relevance dot */}
-          <span
-            style={{
-              width: "5px",
-              height: "5px",
-              borderRadius: "50%",
-              background: dotColor,
-              flexShrink: 0,
-              marginLeft: "8px",
-              opacity: 0.8,
-            }}
-          />
+            {children.length ? <Folder size={16} /> : <Circle size={12} />}
+            <span>{node.title}</span>
+          </button>
         </div>
-
-        {/* Children */}
-        {hasChildren && !isCollapsed && (
-          <div>{children.map((child) => renderTreeNode(child))}</div>
+        {children.length > 0 && !collapsed && (
+          <ul>
+            {children.map((child) =>
+              renderScope(child, depth + 1, nextAncestors),
+            )}
+          </ul>
         )}
-      </div>
+      </li>
     );
-  }
-
-  const sortedNodes = useMemo(
-    () => sortNodesHierarchically(computeDepths(nodes)),
-    [nodes],
+  };
+  const roots = nodes.filter(
+    (node) =>
+      !node.parent_scope || !nodes.some((n) => n.scope === node.parent_scope),
   );
-
+  const run = status.run;
+  const resume = run && ["waiting", "review", "failed"].includes(run.status);
   return (
     <>
-      {/* Mobile backdrop */}
-      <div
-        className={cn(
-          "fixed inset-0 z-[390] bg-black/50 backdrop-blur-[2px] lg:hidden transition-opacity duration-300",
-          isOpen || mobileSidebarOpen
-            ? "pointer-events-auto opacity-100"
-            : "pointer-events-none opacity-0",
-        )}
-        onClick={() => {
-          onClose();
-          setMobileSidebarOpen?.(false);
-        }}
-      />
-
-      {/* Sidebar panel */}
-      <div
-        className={cn(
-          "cg-sidebar cg-dashboard-sidebar flex h-full w-[240px] flex-col border-r border-[var(--border)] bg-[var(--surface)]",
-          mobileSidebarOpen && "mobile-open",
-          "max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-[400]",
-          "transition-transform duration-300 ease-in-out",
-        )}
+      {mobileOpen && (
+        <button
+          className="cg-navigation-backdrop"
+          tabIndex={-1}
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+      <aside
+        ref={sidebar}
         id="context-sidebar"
-        role="complementary"
-        aria-label="Context scopes"
-        data-open={isOpen || mobileSidebarOpen ? "true" : "false"}
+        className="cg-sidebar cg-app-sidebar"
+        data-open={mobileOpen}
+        aria-label="Application navigation"
       >
-        {/* ── Scrollable node tree ── */}
-        <div
-          className="flex-1 overflow-y-auto px-2 py-3"
-          data-lenis-prevent="true"
-        >
-          {/* Section label + health score */}
-          <div className="flex items-center justify-between px-2 mb-2">
-            <span className="text-[13px] font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
-              Graph Nodes
-            </span>
-            {nodes.length > 0 && (
-              <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
-                {healthScore}% health
-              </span>
-            )}
-          </div>
-
-          {/* Node list */}
-          <div className="flex flex-col gap-[1px]">
-            {nodesLoading ? (
-              <div className="flex flex-col gap-1 px-2 py-1">
-                <Skeleton height={32} borderRadius={6} />
-                <Skeleton height={32} borderRadius={6} width="88%" />
-                <Skeleton
-                  height={32}
-                  borderRadius={6}
-                  width="78%"
-                  style={{ marginLeft: "16px" }}
-                />
-                <Skeleton
-                  height={32}
-                  borderRadius={6}
-                  width="83%"
-                  style={{ marginLeft: "16px" }}
-                />
-                <Skeleton
-                  height={32}
-                  borderRadius={6}
-                  width="66%"
-                  style={{ marginLeft: "32px" }}
-                />
-              </div>
-            ) : sortedNodes.length === 0 ? (
-              <div className="px-3 py-8 text-center">
-                <p className="text-[13px] text-[var(--text-muted)] leading-[1.6]">
-                  No nodes yet.
-                  <br />
-                  Chat with a connected assistant or import notes.
-                </p>
-              </div>
-            ) : (
-              <div style={{ padding: "2px 0" }}>
-                {buildNodeTree(nodes).map((treeNode) =>
-                  renderTreeNode(treeNode),
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Bottom actions ── */}
-        <div className="shrink-0 flex flex-col p-3 gap-1 border-t border-[var(--border)]">
-          {/* Settings */}
-          <Link
-            href="/settings"
-            className={cn(
-              "flex min-h-11 w-full items-center justify-start gap-2 rounded-[var(--radius-md)] px-3",
-              "text-[13px] font-medium",
-              "transition-[background-color,color] duration-150",
-              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]",
-              pathname === "/settings"
-                ? "bg-[rgba(255,255,255,0.05)] text-[var(--text-primary)]"
-                : "text-[var(--text-muted)] hover:bg-[rgba(255,255,255,0.03)] hover:text-[var(--text-secondary)]",
-            )}
+        <div className="cg-sidebar-profile" ref={profile}>
+          <button
+            className="cg-profile-button"
+            onClick={() => setProfileOpen(!profileOpen)}
+            aria-expanded={profileOpen}
+            aria-label="Account menu"
           >
-            <IconSettings size={13} />
-            <span>Settings</span>
-          </Link>
+            <UserAvatar
+              name={session?.user.name}
+              image={session?.user.image}
+              size={36}
+            />
+            <span>
+              <strong>{session?.user.name || "Your account"}</strong>
+              <small>Personal context</small>
+            </span>
+            <ChevronDown size={16} />
+          </button>
+          <button
+            className="cg-icon-button cg-sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X size={18} />
+          </button>
+          {profileOpen && (
+            <div className="cg-profile-menu">
+              <Link
+                href="/settings#account"
+                onClick={() => setProfileOpen(false)}
+              >
+                <Settings size={16} />
+                Account settings
+              </Link>
+              <button
+                onClick={async () => {
+                  await signOut();
+                  router.replace("/login");
+                  router.refresh();
+                }}
+              >
+                <LogOut size={16} />
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
-      </div>
+        <nav className="cg-workspace-nav" aria-label="Workspace">
+          {navigation.map(({ href, label, Icon, active }) => (
+            <Link
+              key={label}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              onClick={(event) => {
+                setMobileOpen(false);
+                if (
+                  href.startsWith("/dashboard?") &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                )
+                  setActiveView(
+                    href.includes("view=notes") ? "notes" : "graph",
+                  );
+                if (
+                  pathname === "/dashboard" &&
+                  href.startsWith("/dashboard?") &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  window.history.pushState(null, "", href);
+                }
+              }}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+              {label === "Connections" &&
+                status.connections.some((c) => !c.revoked_at) && (
+                  <span className="cg-nav-count">
+                    {status.connections.filter((c) => !c.revoked_at).length}
+                  </span>
+                )}
+            </Link>
+          ))}
+          <Link
+            href={resume ? "/connect?attempt=" + run.id : "/connect?add=import"}
+            onClick={() => setMobileOpen(false)}
+          >
+            <Import size={19} />
+            <span>
+              {resume
+                ? run.status === "review"
+                  ? "Resume review"
+                  : "Resume import"
+                : "Import context"}
+            </span>
+            {run?.status === "review" && <span className="cg-status-dot" />}
+          </Link>
+        </nav>
+        <div className="cg-sidebar-scopes">
+          <button
+            className="cg-scope-heading"
+            aria-expanded={treeOpen}
+            onClick={() => setTreeOpen(!treeOpen)}
+          >
+            <GitFork size={16} />
+            <span>Your context</span>
+            {treeOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          </button>
+          {treeOpen && (
+            <div className="cg-tree-scroll">
+              {isLoading ? (
+                <p className="cg-sidebar-hint" role="status">
+                  Loading context…
+                </p>
+              ) : error && !nodes.length ? (
+                <p className="cg-sidebar-hint">
+                  Context could not load. Use Refresh to retry.
+                </p>
+              ) : !nodes.length ? (
+                <p className="cg-sidebar-hint">
+                  Your saved context will appear here.
+                </p>
+              ) : (
+                <ul aria-label="Context scopes">
+                  {roots.map((node) => renderScope(node))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="cg-sidebar-bottom">
+          <Link className="cg-capture-status" href="/settings#capture">
+            <span
+              className="cg-status-dot"
+              data-paused={!status.captureEnabled}
+            />
+            <span>
+              Capture {status.captureEnabled ? "enabled" : "paused"}
+              <small>
+                {status.failedCount
+                  ? status.failedCount + " notes need retry"
+                  : status.pendingCount
+                    ? status.pendingCount + " notes waiting"
+                    : "Manage capture preferences"}
+              </small>
+            </span>
+            <ChevronRight size={15} />
+          </Link>
+          <div className="cg-sidebar-utilities">
+            <Link href="/settings">
+              <Settings size={18} />
+              Settings
+            </Link>
+            <ThemeToggle />
+          </div>
+        </div>
+      </aside>
     </>
   );
 }

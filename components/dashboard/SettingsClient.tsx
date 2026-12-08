@@ -72,9 +72,15 @@ async function request<T>(
 export default function SettingsClient({
   initialProfile,
   initialStatus,
+  embedded = false,
+  onDirtyChange,
+  onBusyChange,
 }: {
   initialProfile: UserProfile;
   initialStatus: SetupStatus;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const { refetch } = useSession();
@@ -94,6 +100,12 @@ export default function SettingsClient({
     [confirmation, setConfirmation] = useState<Confirmation | null>(null),
     [loaded, setLoaded] = useState(false),
     [defaultView, setDefaultView] = useState("graph");
+  useEffect(() => {
+    onDirtyChange?.(imageChanged || name !== profile.name);
+  }, [imageChanged, name, profile.name, onDirtyChange]);
+  useEffect(() => {
+    onBusyChange?.(!!busy);
+  }, [busy, onBusyChange]);
   const pending = useRef(false);
   const leaving = useRef(false);
   const upload = useRef<HTMLInputElement>(null);
@@ -132,8 +144,11 @@ export default function SettingsClient({
     window.addEventListener("hashchange", hash);
     const stored = localStorage.getItem("cg-default-view");
     if (stored === "notes") setDefaultView(stored);
-    return () => {
+    const invalidateRequests = () => {
       refreshVersion.current++;
+    };
+    return () => {
+      invalidateRequests();
       window.removeEventListener("hashchange", hash);
     };
   }, []);
@@ -149,6 +164,7 @@ export default function SettingsClient({
     setNotice("");
     try {
       await work();
+      window.dispatchEvent(new Event("context-updated"));
       setConfirmation(null);
       if (success) setNotice(success);
     } catch (e) {
@@ -245,16 +261,18 @@ export default function SettingsClient({
             : "Sign out other website sessions? Connected OAuth tools using those sessions will also need to reconnect. API keys remain separate.";
   const current = sections.find((item) => item.id === section)!;
   return (
-    <main className={s.page}>
-      <header className={s.header} inert={!!busy}>
-        <Link href="/entry" aria-label="ContextGraph home">
-          <Brand />
-        </Link>
-        <Link className={s.back} href="/entry">
-          <ArrowLeft size={16} />
-          Back to context
-        </Link>
-      </header>
+    <div className={s.page + (embedded ? " " + s.embedded : "")}>
+      {!embedded && (
+        <header className={s.header} inert={!!busy}>
+          <Link href="/entry" aria-label="ContextGraph home">
+            <Brand />
+          </Link>
+          <Link className={s.back} href="/entry">
+            <ArrowLeft size={16} />
+            Back to context
+          </Link>
+        </header>
+      )}
       <div className={s.shell}>
         <aside className={s.sidebar}>
           <h1>Settings</h1>
@@ -270,6 +288,8 @@ export default function SettingsClient({
                     event.preventDefault();
                     return;
                   }
+                  event.preventDefault();
+                  window.history.replaceState(null, "", "#" + id);
                   setSection(id);
                   setConfirmation(null);
                   setNotice("");
@@ -607,9 +627,10 @@ export default function SettingsClient({
                   <div>
                     <h3>Automatic context capture</h3>
                     <p>
-                      Save useful facts when a connected assistant calls ContextGraph.
-                      Enabling records your account-wide permission once. Pause anytime;
-                      your choice survives reconnections. Historical imports need review.
+                      Save useful facts when a connected assistant calls
+                      ContextGraph. Enabling records your account-wide
+                      permission once. Pause anytime; your choice survives
+                      reconnections. Historical imports need review.
                     </p>
                   </div>
                   <button
@@ -947,6 +968,6 @@ export default function SettingsClient({
           </fieldset>
         </section>
       </div>
-    </main>
+    </div>
   );
 }
