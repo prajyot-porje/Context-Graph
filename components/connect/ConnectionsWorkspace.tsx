@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/ui/WorkspaceLink";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
@@ -14,7 +15,10 @@ import {
 import { useWorkspace } from "@/components/providers/WorkspaceProvider";
 import type { Connection, SetupStatus } from "@/lib/setup";
 import { ProviderLogo } from "./ProviderLogo";
-import SetupClient from "./SetupClient";
+import { WorkspaceSkeleton } from "@/components/dashboard/WorkspaceLoading";
+const SetupClient = dynamic(() => import("./SetupClient"), {
+  loading: () => <WorkspaceSkeleton kind="setup" />,
+});
 
 export function ConnectionsWorkspace({
   initial,

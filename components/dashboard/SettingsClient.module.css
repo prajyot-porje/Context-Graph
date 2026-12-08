@@ -573,3 +573,4 @@
     font-size: 16px;
   }
 }
+.fields[hidden] { display: none; }

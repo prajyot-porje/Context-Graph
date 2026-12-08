@@ -1,5 +1,5 @@
-import { requireSessionUser } from "@/lib/auth/server";
-import { getSetupStatus, getUserProfile } from "@/lib/db";
+import { getWorkspaceUser, getWorkspaceStatus } from "./workspace-data";
+import { getUserProfile } from "@/lib/db";
 import { getBaseUrl } from "@/lib/auth-url";
 import { SettingsDialog } from "./SettingsDialog";
 import DashboardClient from "./DashboardClient";
@@ -9,10 +9,10 @@ export async function SettingsPageContent({
 }: {
   direct?: boolean;
 }) {
-  const user = await requireSessionUser();
+  const user = await getWorkspaceUser();
   const [initialProfile, initialStatus] = await Promise.all([
     getUserProfile(user.id),
-    getSetupStatus(user.id),
+    getWorkspaceStatus(),
   ]);
   return (
     <>
