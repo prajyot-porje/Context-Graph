@@ -211,9 +211,9 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
   expect((await preview.json()).assembled).toContain(
     "concise technical answers",
   );
-  await expect(page.getByLabel("Graph summary")).toContainText(
-    "2 saved notes · 4 connected items",
-  );
+  await expect(
+    page.getByRole("link", { name: "Graph", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(
     page.getByRole("button", { name: "Preview Context", exact: true }),
   ).toHaveCount(0);
@@ -224,18 +224,24 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
     page.getByText("Automatic capture enabled", { exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "Manage connections", exact: true }),
+    page.getByRole("link", { name: "Connections", exact: true }),
   ).toBeVisible();
   await expect(page.locator("canvas").first()).toBeVisible();
-  await page.getByRole("button", { name: "Fit graph", exact: true }).click();
-  await page.waitForTimeout(650);
+  await expect(page.getByTestId("context-graph")).toHaveAttribute(
+    "data-framed",
+    "true",
+  );
+  await expect(page.getByTestId("context-graph")).toHaveAttribute(
+    "data-settled",
+    "true",
+  );
   await page.screenshot({
     path: ".test-output/ux-graph-desktop.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Notes view", exact: true }).click();
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Your context", exact: true }),
+    page.getByRole("heading", { name: "Notes", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: ".test-output/dashboard-desktop.png",
@@ -271,14 +277,18 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
   await page
     .getByRole("button", { name: "Refresh context", exact: true })
     .click();
-  await expect(page.getByLabel("Graph summary")).toContainText(
-    "22 saved notes",
-  );
+  await expect(
+    page.getByTestId("notes-scroll").getByRole("button"),
+  ).toHaveCount(22);
   await page.setViewportSize({ width: 390, height: 844 });
   const scrolling = page.getByTestId("notes-scroll");
-  const drawer = page.getByRole("complementary", { name: "Context scopes" });
+  const drawer = page.getByRole("complementary", {
+    name: "Application navigation",
+  });
   await expect(drawer).toBeHidden();
-  await page.getByRole("button", { name: "Toggle menu", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Open navigation", exact: true })
+    .click();
   await expect(drawer).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
@@ -329,20 +339,26 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/connect");
-  const back = page.getByRole("link", {
-    name: "Back to dashboard",
-    exact: true,
-  });
-  await expect(back).toBeVisible();
-  expect(await back.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe(
-    "solid",
-  );
+  await expect(
+    page.getByRole("heading", { name: "Your connected tools" }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Connect an AI", exact: true })
+    .first()
+    .click();
   await page
     .getByRole("button", { name: /Claude Connect a remote connector/ })
     .click();
+  await expect(page).toHaveURL(/\/connect\?attempt=/);
+  await expect(
+    page.getByRole("button", { name: "Choose another AI", exact: true }),
+  ).toBeEnabled();
   await expect(page.getByLabel("Connector name", { exact: true })).toHaveValue(
     "ContextGraph",
   );
+  await expect(
+    page.getByRole("alert").filter({ hasText: /\S/ }),
+  ).toHaveCount(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -372,7 +388,7 @@ test("real OAuth and MCP round trip: reviewed import, second client recall, dele
     arguments: { attempt_id: attempt },
   });
   expect(setup.result.isError).not.toBe(true);
-  await page.goto("/connect");
+  await page.goto(`/connect?attempt=${attempt}`);
   await expect(
     page.getByRole("heading", { name: "Connect Claude", exact: true }),
   ).toBeVisible();
@@ -679,6 +695,32 @@ test("failed login preserves email and recovery screens reset the password", asy
   page,
 }) => {
   test.setTimeout(180000);
+  async function savePasswordAndSignIn(password: string) {
+    const signedIn = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/auth/sign-in/email") &&
+        response.request().method() === "POST",
+    );
+    await page
+      .getByRole("button", { name: "Save password & sign in", exact: true })
+      .click();
+    const response = await signedIn;
+    if (response.status() === 429) {
+      // Account creation/reset succeeded. The real per-IP sign-in limit can
+      // still send a serial browser suite to the existing login fallback.
+      await expect(page).toHaveURL(/\/login\?/);
+      const retry = Math.min(
+        60,
+        Math.max(11, Number(response.headers()["retry-after"]) || 11),
+      );
+      await page.waitForTimeout((retry + 1) * 1000);
+      await page.getByLabel("Password", { exact: true }).fill(password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    } else {
+      expect(response.ok(), await response.text()).toBeTruthy();
+    }
+    await expect(page).toHaveURL(/connect/);
+  }
   const email = `recovery-${randomBytes(6).toString("hex")}@example.test`;
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
@@ -710,10 +752,7 @@ test("failed login preserves email and recovery screens reset the password", asy
   await page
     .getByLabel("Confirm password", { exact: true })
     .fill("first-owner-password-123");
-  await page
-    .getByRole("button", { name: "Save password & sign in", exact: true })
-    .click();
-  await expect(page).toHaveURL(/connect/);
+  await savePasswordAndSignIn("first-owner-password-123");
   await page.request.post("/api/auth/sign-out", {
     data: {},
     headers: { Origin: origin },
@@ -748,10 +787,7 @@ test("failed login preserves email and recovery screens reset the password", asy
     path: ".test-output/auth-password-mobile.png",
     fullPage: true,
   });
-  await page
-    .getByRole("button", { name: "Save password & sign in", exact: true })
-    .click();
-  await expect(page).toHaveURL(/connect/);
+  await savePasswordAndSignIn("second-owner-password-123");
   const old = await page.request.post("/api/auth/sign-in/email", {
     data: { email, password: "first-owner-password-123" },
     headers: { Origin: origin },
@@ -899,9 +935,15 @@ test("switching AI cards preserves copied attempts and received drafts appear on
   await expect(
     page.getByRole("link", { name: "Settings", exact: true }),
   ).toHaveCount(0);
+  const createdAttempt = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/imports") &&
+      response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: /ChatGPT Connect a custom/ }).click();
-  const original = (await (await page.request.get("/api/setup/status")).json())
-    .run.id;
+  const createdResponse = await createdAttempt;
+  expect(createdResponse.ok(), await createdResponse.text()).toBeTruthy();
+  const original = (await createdResponse.json()).id;
   await page
     .getByRole("button", { name: "Copy connector name", exact: true })
     .click();
@@ -1087,7 +1129,7 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   });
   await page.goto("/dashboard");
   await expect(
-    page.getByRole("heading", { name: "Your context", exact: true }),
+    page.getByRole("heading", { name: "Notes", exact: true }),
   ).toBeVisible();
   await page.goto("/settings#capture");
   await page.request.patch("/api/setup/status", {
@@ -1232,12 +1274,15 @@ test("one-time capture starts empty, persists across clients and pauses, and sav
   await expect(
     page.getByRole("heading", { name: "Your context starts here" }),
   ).toBeVisible();
-  await expect(page.locator(".cg-main")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".cg-app-main")).toHaveCSS("opacity", "1");
   await page.screenshot({
     path: ".test-output/capture-empty-desktop.png",
     fullPage: true,
   });
-  const toDark = page.getByRole("button", { name: "Switch to dark mode", exact: true });
+  const toDark = page.getByRole("button", {
+    name: "Switch to dark mode",
+    exact: true,
+  });
   if (await toDark.count()) await toDark.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({
@@ -1321,11 +1366,9 @@ test("one-time capture starts empty, persists across clients and pauses, and sav
   expect(JSON.stringify(skipped)).toContain("Skipped:");
   await page.goto("/dashboard");
   await page.reload();
-  const notesButton = page.getByRole("button", {
-    name: "Notes view",
-    exact: true,
-  });
-  if (await notesButton.count()) await notesButton.click();
+  if (page.viewportSize()!.width < 1024)
+    await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
   await page
     .getByRole("button")
     .filter({ hasText: "I love Spider-Man." })

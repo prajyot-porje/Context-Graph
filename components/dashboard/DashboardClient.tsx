@@ -1,7 +1,16 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+} from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useWorkspace } from "@/components/providers/WorkspaceProvider";
 import { NodeDetailPanel } from "./NodeDetailPanel";
 import { NoteInspector } from "./NoteInspector";
 import { useGraph } from "@/components/providers/GraphProvider";
@@ -23,31 +32,59 @@ export default function DashboardClient() {
     selectedNodeId,
     setSelectedNodeId,
   } = useGraph();
-  const [listView, setListView] = useState(false),
-    [zoomTrigger, setZoomTrigger] = useState(0),
-    [showLabels, setShowLabels] = useState(true);
-  const [noteId, setNoteId] = useState<string | null>(null),
-    [displayedNodeId, setDisplayedNodeId] = useState<string | null>(null),
+  const {
+    activeView,
+    setActiveView,
+    noteId,
+    setNoteId,
+    showLabels,
+    setShowLabels,
+    graphMemoryRef,
+    notesScrollRef,
+  } = useWorkspace();
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const [defaultView, setDefaultView] = useState<string | null>(null);
+  const notesPanel = useRef<HTMLDivElement>(null);
+  const listView = activeView === "notes";
+  useEffect(() => {
+    const requested = params.get("view");
+    if (
+      pathname === "/dashboard" &&
+      (requested === "graph" || requested === "notes")
+    )
+      setActiveView(requested);
+  }, [pathname, params, setActiveView]);
+  const [displayedNodeId, setDisplayedNodeId] = useState<string | null>(null),
     [isClosing, setIsClosing] = useState(false);
   const view = useMemo(
     () => buildGraphView(nodes, entries, edges),
     [nodes, entries, edges],
   );
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setListView(localStorage.getItem("cg-default-view") === "notes"),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
+    const preferred =
+      localStorage.getItem("cg-default-view") === "notes" ? "notes" : "graph";
+    setDefaultView(preferred);
+    if (pathname === "/dashboard" && !params.has("view")) {
+      setActiveView(preferred);
+      window.history.replaceState(null, "", "/dashboard?view=" + preferred);
+    } else if (pathname === "/settings" && defaultView === null)
+      setActiveView(preferred);
+  }, [pathname, params, setActiveView, defaultView]);
+  useLayoutEffect(() => {
+    if (listView && notesPanel.current)
+      notesPanel.current.scrollTop = notesScrollRef.current;
+  }, [listView, isLoading, notesScrollRef]);
   const note = entries.find((e) => e.id === noteId);
-  const closeNote = useCallback(() => setNoteId(null), []);
+  const closeNote = useCallback(() => setNoteId(null), [setNoteId]);
   useEffect(() => {
     if (selectedNodeId) {
       setNoteId(null);
       setDisplayedNodeId(selectedNodeId);
       setIsClosing(false);
     } else if (displayedNodeId) setIsClosing(true);
-  }, [selectedNodeId, displayedNodeId]);
+  }, [selectedNodeId, displayedNodeId, setNoteId]);
   const displayedNode = nodes.find((n) => n.id === displayedNodeId);
   function selectGraphItem(item: { id: string }) {
     const entry = view.entryByNode.get(item.id);
@@ -65,40 +102,13 @@ export default function DashboardClient() {
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         aria-label="Context workspace"
       >
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] px-6 py-4">
-          <div>
-            <h1 className="text-display-sm">Your context</h1>
-            <p
-              className="text-body-sm text-[var(--text-secondary)]"
-              aria-label="Graph summary"
-            >
-              {entries.filter((e) => e.kind !== "resolved").length} saved notes
-              · {view.nodes.length} connected items
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              className="cg-nav-button"
-              onClick={() => void refreshNodes()}
-            >
-              Refresh context
-            </button>
-            <button
-              className="cg-nav-button"
-              aria-pressed={listView}
-              onClick={() => setListView((v) => !v)}
-            >
-              {listView ? "Graph view" : "Notes view"}
-            </button>
-          </div>
-        </header>
         {error && (
           <p role="alert" className="px-6 py-3 text-body-sm">
             {error}
           </p>
         )}
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          {isLoading ? (
+          {isLoading || (!params.has("view") && defaultView === null) ? (
             <p role="status" className="p-6 text-body-md">
               Loading your context…
             </p>
@@ -121,6 +131,10 @@ export default function DashboardClient() {
             <div
               className="h-full overflow-y-auto overscroll-contain px-6 py-6"
               data-lenis-prevent
+              ref={notesPanel}
+              onScroll={(event) => {
+                notesScrollRef.current = event.currentTarget.scrollTop;
+              }}
               data-testid="notes-scroll"
             >
               {nodes.map((node) => (
@@ -166,7 +180,7 @@ export default function DashboardClient() {
                   <p>Graph could not load.</p>
                   <button
                     className="cg-nav-button mt-4"
-                    onClick={() => setListView(true)}
+                    onClick={() => router.push("/dashboard?view=notes")}
                   >
                     Open notes view
                   </button>
@@ -179,24 +193,9 @@ export default function DashboardClient() {
                 onNodeClick={selectGraphItem}
                 selectedNodeId={note ? `note:${note.id}` : selectedNodeId}
                 showLabels={showLabels}
-                zoomTrigger={zoomTrigger}
+                memoryRef={graphMemoryRef}
+                onShowLabelsChange={setShowLabels}
               />
-              <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-2">
-                <button
-                  className="cg-nav-button"
-                  onClick={() => setZoomTrigger((v) => v + 1)}
-                >
-                  Fit graph
-                </button>
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-3 text-body-sm">
-                  <input
-                    type="checkbox"
-                    checked={showLabels}
-                    onChange={(e) => setShowLabels(e.target.checked)}
-                  />
-                  Show labels
-                </label>
-              </div>
             </ErrorBoundary>
           )}
         </div>

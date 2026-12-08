@@ -185,7 +185,7 @@
   text-align: center;
   margin-bottom: var(--space-12);
 }
-.flowIntro h1 {
+.flowIntro :is(h1, h2) {
   font-family: var(--font-display-fallback), sans-serif;
   font-size: clamp(28px, 3vw, 36px);
   font-weight: 400;
@@ -952,4 +952,14 @@
   outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: var(--radius-md);
+}
+
+.embedded {
+  min-height: 0;
+}
+.embedded .flowLayout {
+  padding-top: var(--space-6);
+}
+.embedded .flowIntro :is(h1, h2) {
+  font-size: 28px;
 }
