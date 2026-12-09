@@ -26,6 +26,8 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { ProviderLogo } from "@/components/connect/ProviderLogo";
 import { useSession, signOut } from "@/lib/auth-client";
 import { useThemePreference, type ThemePreference } from "@/lib/theme";
+import { useAnimatedTheme } from "@/components/ui/theme-transition";
+import { SettingsContentSkeleton } from "./WorkspaceLoading";
 import { avatarChoices } from "@/lib/profile";
 import type { UserProfile } from "@/lib/db";
 import type { SetupStatus } from "@/lib/setup";
@@ -84,7 +86,8 @@ export default function SettingsClient({
 }) {
   const router = useRouter();
   const { refetch } = useSession();
-  const { preference, setPreference } = useThemePreference();
+  const { preference } = useThemePreference();
+  const changeTheme = useAnimatedTheme();
   const [section, setSection] = useState<Section>("account");
   const [profile, setProfile] = useState(initialProfile),
     [name, setName] = useState(initialProfile.name),
@@ -348,7 +351,14 @@ export default function SettingsClient({
               <RefreshCw size={18} />
             </button>
           </div>
+          {!loaded && <SettingsContentSkeleton />}
+          {!loaded && error && (
+            <p role="alert" className={s.error}>
+              {error}
+            </p>
+          )}
           <fieldset
+            hidden={!loaded}
             className={s.fields}
             disabled={!!busy || !loaded}
             onClickCapture={(event) => {
@@ -507,7 +517,12 @@ export default function SettingsClient({
                     <button
                       key={value}
                       aria-pressed={preference === value}
-                      onClick={() => setPreference(value as ThemePreference)}
+                      onClick={(event) =>
+                        changeTheme(
+                          value as ThemePreference,
+                          event.currentTarget,
+                        )
+                      }
                     >
                       <Icon size={24} />
                       <span>{name}</span>

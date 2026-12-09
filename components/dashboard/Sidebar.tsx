@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/ui/WorkspaceLink";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -21,6 +21,7 @@ import { useGraph } from "@/components/providers/GraphProvider";
 import { useWorkspace } from "@/components/providers/WorkspaceProvider";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { Skeleton } from "@/components/ui/Skeleton";
 import type { ContextNode } from "@/types";
 
 export function Sidebar() {
@@ -249,6 +250,8 @@ export function Sidebar() {
           {navigation.map(({ href, label, Icon, active }) => (
             <Link
               key={label}
+              loadingLabel={label}
+              prefetch={href === "/connect" ? true : undefined}
               href={href}
               aria-current={active ? "page" : undefined}
               onClick={(event) => {
@@ -314,9 +317,16 @@ export function Sidebar() {
           {treeOpen && (
             <div className="cg-tree-scroll">
               {isLoading ? (
-                <p className="cg-sidebar-hint" role="status">
-                  Loading context…
-                </p>
+                <div
+                  className="cg-sidebar-hint cg-tree-skeleton"
+                  role="status"
+                  aria-label="Loading context scopes"
+                >
+                  <span className="sr-only">Loading context…</span>
+                  <Skeleton height={16} width="80%" />
+                  <Skeleton height={16} width="65%" />
+                  <Skeleton height={16} width="72%" />
+                </div>
               ) : error && !nodes.length ? (
                 <p className="cg-sidebar-hint">
                   Context could not load. Use Refresh to retry.
@@ -352,7 +362,7 @@ export function Sidebar() {
             <ChevronRight size={15} />
           </Link>
           <div className="cg-sidebar-utilities">
-            <Link href="/settings">
+            <Link href="/settings" loadingLabel="Settings">
               <Settings size={18} />
               Settings
             </Link>

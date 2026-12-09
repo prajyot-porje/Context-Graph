@@ -16,9 +16,11 @@ import { NoteInspector } from "./NoteInspector";
 import { useGraph } from "@/components/providers/GraphProvider";
 import { buildGraphView, noteCategories } from "@/lib/graph-view";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { WorkspaceSkeleton } from "./WorkspaceLoading";
+import type { ContextEntry } from "@/types";
 const ContextGraph3D = dynamic(
   () => import("@/components/graph/ContextGraph3D"),
-  { ssr: false },
+  { ssr: false, loading: () => <WorkspaceSkeleton kind="graph" /> },
 );
 export default function DashboardClient() {
   const {
@@ -62,6 +64,15 @@ export default function DashboardClient() {
     () => buildGraphView(nodes, entries, edges),
     [nodes, entries, edges],
   );
+  const entriesByNode = useMemo(() => {
+    const groups = new Map<string, ContextEntry[]>();
+    for (const entry of entries) {
+      const group = groups.get(entry.node_id);
+      if (group) group.push(entry);
+      else groups.set(entry.node_id, [entry]);
+    }
+    return groups;
+  }, [entries]);
   useEffect(() => {
     const preferred =
       localStorage.getItem("cg-default-view") === "notes" ? "notes" : "graph";
@@ -86,16 +97,19 @@ export default function DashboardClient() {
     } else if (displayedNodeId) setIsClosing(true);
   }, [selectedNodeId, displayedNodeId, setNoteId]);
   const displayedNode = nodes.find((n) => n.id === displayedNodeId);
-  function selectGraphItem(item: { id: string }) {
-    const entry = view.entryByNode.get(item.id);
-    if (entry) {
-      setSelectedNodeId(null);
-      setNoteId(entry.id);
-    } else {
-      setNoteId(null);
-      setSelectedNodeId(view.scopeByGroup.get(item.id) || item.id);
-    }
-  }
+  const selectGraphItem = useCallback(
+    (item: { id: string }) => {
+      const entry = view.entryByNode.get(item.id);
+      if (entry) {
+        setSelectedNodeId(null);
+        setNoteId(entry.id);
+      } else {
+        setNoteId(null);
+        setSelectedNodeId(view.scopeByGroup.get(item.id) || item.id);
+      }
+    },
+    [view, setSelectedNodeId, setNoteId],
+  );
   return (
     <div className="cg-dashboard-grid flex h-full w-full">
       <section
@@ -109,9 +123,7 @@ export default function DashboardClient() {
         )}
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {isLoading || (!params.has("view") && defaultView === null) ? (
-            <p role="status" className="p-6 text-body-md">
-              Loading your context…
-            </p>
+            <WorkspaceSkeleton kind={listView ? "notes" : "graph"} />
           ) : !nodes.length ? (
             <div className="p-6">
               <h2 className="mb-4 text-heading-md">Your context starts here</h2>
@@ -149,26 +161,24 @@ export default function DashboardClient() {
                     </button>
                   )}
                   <div className="grid gap-3">
-                    {entries
-                      .filter((e) => e.node_id === node.id)
-                      .map((entry) => (
-                        <button
-                          key={entry.id}
-                          className="w-full rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-5 text-left hover:border-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                          onClick={() => {
-                            setSelectedNodeId(null);
-                            setNoteId(entry.id);
-                          }}
-                        >
-                          <span className="mb-2 block text-body-sm text-[var(--text-secondary)]">
-                            {noteCategories[entry.kind]}
-                            {entry.source ? ` · ${entry.source}` : ""}
-                          </span>
-                          <span className="block whitespace-pre-wrap text-body-md [overflow-wrap:anywhere]">
-                            {entry.entry_text}
-                          </span>
-                        </button>
-                      ))}
+                    {(entriesByNode.get(node.id) || []).map((entry) => (
+                      <button
+                        key={entry.id}
+                        className="w-full rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-5 text-left hover:border-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        onClick={() => {
+                          setSelectedNodeId(null);
+                          setNoteId(entry.id);
+                        }}
+                      >
+                        <span className="mb-2 block text-body-sm text-[var(--text-secondary)]">
+                          {noteCategories[entry.kind]}
+                          {entry.source ? ` · ${entry.source}` : ""}
+                        </span>
+                        <span className="block whitespace-pre-wrap text-body-md [overflow-wrap:anywhere]">
+                          {entry.entry_text}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </section>
               ))}

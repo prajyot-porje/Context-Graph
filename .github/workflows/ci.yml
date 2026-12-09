@@ -53,6 +53,8 @@ jobs:
             .test-output/connect-*.png
             .test-output/ux-settings-*.png
             output/playwright/workspace-*.png
+            .test-output/navigation-*.png
+            .test-output/navigation-metrics.jsonl
 
       - uses: actions/upload-artifact@v4
         if: failure()

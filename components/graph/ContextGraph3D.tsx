@@ -33,6 +33,8 @@ import type { PerspectiveCamera } from "three";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { GraphMemory } from "@/components/providers/WorkspaceProvider";
 import { prefersReducedMotion } from "@/lib/gsap";
+import { registerThemePainter } from "@/components/ui/theme-transition";
+import { WorkspaceSkeleton } from "@/components/dashboard/WorkspaceLoading";
 
 // react-force-graph-3d uses Three.js/WebGL — client-only, no SSR
 const ForceGraph3D = dynamic(() => import("react-force-graph-3d"), {
@@ -148,8 +150,10 @@ export default function ContextGraph3D({
   const userMoved = useRef(false);
   const restored = useRef(false);
   const provisionalFit = useRef(false);
+  const settledFit = useRef(false);
   const [framed, setFramed] = useState(false);
   const [settled, setSettled] = useState(false);
+  const [replayLayout, setReplayLayout] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
@@ -201,6 +205,15 @@ export default function ContextGraph3D({
 
   // D3 owns positions; restore them after commit, outside React rendering.
   useLayoutEffect(() => {
+    const replay =
+      !!memoryRef.current.camera &&
+      graphData.nodes.length > 0 &&
+      graphData.nodes.every((node) => {
+        const position = memoryRef.current.positions.get(node.id);
+        return (
+          position && Number.isFinite(position.x) && Number.isFinite(position.y)
+        );
+      });
     const ids = new Set(graphData.nodes.map((n) => n.id));
     for (const node of graphData.nodes as ForceGraphNode[]) {
       const previous = memoryRef.current.positions.get(node.id);
@@ -217,6 +230,7 @@ export default function ContextGraph3D({
     }
     for (const id of memoryRef.current.positions.keys())
       if (!ids.has(id)) memoryRef.current.positions.delete(id);
+    setReplayLayout(replay);
   }, [graphData, memoryRef]);
 
   /* ---- Container dimensions via ResizeObserver ---- */
@@ -264,11 +278,6 @@ export default function ContextGraph3D({
       window.removeEventListener("cg-theme-change", update);
     };
   }, []);
-
-  /* ---- Refresh graph on theme change ---- */
-  useEffect(() => {
-    graphRef.current?.refresh();
-  }, [theme]);
 
   /* ---- Configure OrbitControls + guard against stale-pointer crash ---- */
   useEffect(() => {
@@ -485,6 +494,11 @@ export default function ContextGraph3D({
     },
     [selectedNodeId, colors],
   );
+  const getNodeValue = useCallback(
+    (node: object) => nodeSize(node as GraphNode),
+    [],
+  );
+  const getLinkColor = useCallback(() => colors.link, [colors.link]);
 
   // Suppress the library's built-in Three.js tooltip — we use our own React overlay
   const nodeLabel = useCallback(() => "", []);
@@ -522,8 +536,28 @@ export default function ContextGraph3D({
         !graphData.nodes.length
       )
         return;
-      const bounds = fg.getGraphBbox();
-      if (!bounds) return;
+      // Meshes can briefly be at the origin during a palette update. Fit the
+      // actual simulation positions, not those transient render objects.
+      const points = (graphData.nodes as ForceGraphNode[]).filter(
+        (node) => Number.isFinite(node.x) && Number.isFinite(node.y),
+      );
+      if (!points.length) return;
+      const bounds = points.reduce(
+        (box, node) => {
+          const radius = Math.cbrt(nodeSize(node)) * 4;
+          const position = { x: node.x!, y: node.y!, z: node.z ?? 0 };
+          for (const axis of ["x", "y", "z"] as const) {
+            box[axis][0] = Math.min(box[axis][0], position[axis] - radius);
+            box[axis][1] = Math.max(box[axis][1], position[axis] + radius);
+          }
+          return box;
+        },
+        {
+          x: [Infinity, -Infinity],
+          y: [Infinity, -Infinity],
+          z: [Infinity, -Infinity],
+        },
+      );
       const target = {
         x: (bounds.x[0] + bounds.x[1]) / 2,
         y: (bounds.y[0] + bounds.y[1]) / 2,
@@ -554,7 +588,7 @@ export default function ContextGraph3D({
       setFramed(true);
       if (!animate || prefersReducedMotion()) saveCamera();
     },
-    [dimensions, graphData.nodes.length, saveCamera],
+    [dimensions, graphData.nodes, saveCamera],
   );
   const zoom = useCallback(
     (factor: number) => {
@@ -574,6 +608,45 @@ export default function ContextGraph3D({
     [saveCamera],
   );
   const canRender = dimensions.width > 0 && dimensions.height > 0;
+  useEffect(
+    () =>
+      registerThemePainter(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            // Kapsule queues material updates as a task. Draw once after that task,
+            // including while native View Transitions suppress animation frames.
+            setTimeout(() => {
+              try {
+                const fg = graphRef.current;
+                if (fg) fg.renderer().render(fg.scene(), fg.camera());
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            }, 0);
+          }),
+      ),
+    [],
+  );
+  const engineTick = useCallback(() => {
+    if (restoreCamera() || userMoved.current || hasZoomedRef.current) return;
+    if (!provisionalFit.current) {
+      provisionalFit.current = true;
+      fitView(false);
+    }
+  }, [restoreCamera, fitView]);
+  const engineStop = useCallback(() => {
+    setSettled(true);
+    if (
+      !restoreCamera() &&
+      !restored.current &&
+      !userMoved.current &&
+      !settledFit.current
+    )
+      fitView(false);
+    settledFit.current = true;
+    saveCamera();
+  }, [restoreCamera, fitView, saveCamera]);
   useEffect(() => {
     if (!canRender) return;
     let frame = 0;
@@ -620,6 +693,11 @@ export default function ContextGraph3D({
       className="relative w-full h-full overflow-hidden"
       onMouseMove={handleMouseMove}
     >
+      {!framed && (
+        <div className="cg-graph-loading-overlay">
+          <WorkspaceSkeleton kind="graph" />
+        </div>
+      )}
       {/* ---- 3D Graph canvas ---- */}
       {canRender && (
         <ForceGraph3D
@@ -630,14 +708,14 @@ export default function ContextGraph3D({
           backgroundColor={colors.bg}
           /* Node */
           nodeColor={getNodeColor}
-          nodeVal={(node: object) => nodeSize(node as GraphNode)}
+          nodeVal={getNodeValue}
           nodeLabel={nodeLabel}
           nodeOpacity={0.95}
           nodeResolution={32}
           /* We handle labels ourselves in the CSS overlay — no sprites */
           nodeThreeObjectExtend={false}
           /* Link */
-          linkColor={() => colors.link}
+          linkColor={getLinkColor}
           linkWidth={1.2}
           linkOpacity={0.9}
           /* Interaction */
@@ -650,23 +728,12 @@ export default function ContextGraph3D({
           controlType="orbit"
           /* Physics */
           numDimensions={2}
-          warmupTicks={reduceMotion ? 220 : 100}
-          cooldownTicks={reduceMotion ? 0 : 120}
-          onEngineTick={() => {
-            if (restoreCamera() || userMoved.current || hasZoomedRef.current)
-              return;
-            if (!provisionalFit.current) {
-              provisionalFit.current = true;
-              fitView(false);
-            }
-          }}
+          warmupTicks={replayLayout ? 0 : reduceMotion ? 220 : 100}
+          cooldownTicks={replayLayout || reduceMotion ? 0 : 120}
+          onEngineTick={engineTick}
           d3AlphaDecay={0.02}
           d3VelocityDecay={0.3}
-          onEngineStop={() => {
-            setSettled(true);
-            if (!restored.current && !userMoved.current) fitView(false);
-            saveCamera();
-          }}
+          onEngineStop={engineStop}
           showNavInfo={false}
         />
       )}
@@ -749,6 +816,7 @@ export default function ContextGraph3D({
           title="Fit to view"
           className="cg-graph-controls__btn"
           aria-label="Fit graph"
+          disabled={!framed}
         >
           <Maximize2 size={18} strokeWidth={1.5} />
         </button>
@@ -757,6 +825,7 @@ export default function ContextGraph3D({
           title="Zoom in"
           className="cg-graph-controls__btn"
           aria-label="Zoom in"
+          disabled={!framed}
         >
           <ZoomIn size={18} strokeWidth={1.5} />
         </button>
@@ -765,6 +834,7 @@ export default function ContextGraph3D({
           title="Zoom out"
           className="cg-graph-controls__btn"
           aria-label="Zoom out"
+          disabled={!framed}
         >
           <ZoomOut size={18} strokeWidth={1.5} />
         </button>
@@ -772,6 +842,7 @@ export default function ContextGraph3D({
           <input
             type="checkbox"
             checked={showLabels}
+            disabled={!framed}
             onChange={(event) => onShowLabelsChange(event.target.checked)}
           />
           Show labels

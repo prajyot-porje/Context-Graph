@@ -1,18 +1,28 @@
-import { requireSessionUser } from "@/lib/auth/server";
-import { getSetupStatus } from "@/lib/db";
+import { Suspense } from "react";
+import { getWorkspaceStatus } from "@/components/dashboard/workspace-data";
+import { WorkspaceEntrySkeleton } from "@/components/dashboard/WorkspaceLoading";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 
-export default async function AppLayout({
+async function AuthorizedWorkspace({
   children,
   modal,
 }: {
   children: React.ReactNode;
   modal: React.ReactNode;
 }) {
-  const user = await requireSessionUser();
   return (
-    <DashboardShell initialStatus={await getSetupStatus(user.id)} modal={modal}>
+    <DashboardShell initialStatus={await getWorkspaceStatus()} modal={modal}>
       {children}
     </DashboardShell>
+  );
+}
+export default function AppLayout(props: {
+  children: React.ReactNode;
+  modal: React.ReactNode;
+}) {
+  return (
+    <Suspense fallback={<WorkspaceEntrySkeleton />}>
+      <AuthorizedWorkspace {...props} />
+    </Suspense>
   );
 }

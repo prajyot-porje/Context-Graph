@@ -1,10 +1,12 @@
 "use client";
 import { Menu, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/ui/Brand";
 import { useGraph } from "@/components/providers/GraphProvider";
 import { useWorkspace } from "@/components/providers/WorkspaceProvider";
 export function TopBar() {
+  const [refreshing, setRefreshing] = useState(false);
   const pathname = usePathname();
   const { mobileOpen, setMobileOpen, refreshStatus, activeView } =
     useWorkspace();
@@ -37,11 +39,29 @@ export function TopBar() {
         className="cg-icon-button"
         aria-label="Refresh context"
         title="Refresh context"
-        onClick={() =>
-          void Promise.all([refreshNodes(), refreshStatus()]).catch(() => {})
-        }
+        disabled={refreshing}
+        aria-busy={refreshing}
+        onClick={async () => {
+          if (refreshing) return;
+          setRefreshing(true);
+          try {
+            await Promise.all([refreshNodes(), refreshStatus()]);
+          } catch {
+            // Existing providers keep the last data and expose their retry state.
+          } finally {
+            setRefreshing(false);
+          }
+        }}
       >
-        <RefreshCw size={18} />
+        <RefreshCw
+          size={18}
+          className={refreshing ? "cg-refreshing" : undefined}
+        />
+        {refreshing && (
+          <span role="status" className="sr-only">
+            Refreshing context…
+          </span>
+        )}
       </button>
     </header>
   );

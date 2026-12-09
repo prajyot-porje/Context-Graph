@@ -649,6 +649,7 @@ test("shared branding, typography and darker lime stay consistent across public 
   await page
     .getByRole("button", { name: "Switch to light mode", exact: true })
     .click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   expect(
     await page
       .locator(".cg-brand svg > circle")
@@ -1064,12 +1065,13 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   });
   await page.goto("/settings#capture");
   try {
+    await expect(page.getByTestId("settings-loading")).toBeVisible();
     await expect(
       page.getByRole("switch", {
         name: "Automatic context capture",
         exact: true,
       }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
   } finally {
     releaseInitial();
   }
@@ -1085,7 +1087,9 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
     .getByRole("button", { name: "Use orbit icon", exact: true })
     .click();
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Profile saved.");
+  await expect(
+    page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("status"),
+  ).toContainText("Profile saved.");
   await page.reload();
   await expect(
     page.getByRole("region", { name: "Account", exact: true }),
@@ -1111,7 +1115,9 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
     page.getByRole("button", { name: "Save profile", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Profile saved.");
+  await expect(
+    page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("status"),
+  ).toContainText("Profile saved.");
   const savedPhoto = await (await page.request.get("/api/profile")).json();
   expect(savedPhoto.image).toMatch(/^data:image\/jpeg;base64,/);
   const rejected = await page.request.patch("/api/profile", {
