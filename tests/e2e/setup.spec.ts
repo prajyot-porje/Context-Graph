@@ -316,10 +316,10 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
     ),
   ).toBe(false);
   await expect(
-    page.getByLabel("Settings section", { exact: true }),
+    page.getByRole("combobox", { name: "Settings section", exact: true }),
   ).toBeVisible();
   await page
-    .getByLabel("Settings section", { exact: true })
+    .getByRole("combobox", { name: "Settings section", exact: true })
     .selectOption("connections");
   await expect(
     page.getByRole("heading", { name: "Connected tools", exact: true }),
@@ -1082,7 +1082,8 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   await expect(
     page.getByRole("region", { name: "Account", exact: true }),
   ).toHaveAttribute("aria-busy", "false");
-  await page.getByLabel("Display name", { exact: true }).fill("Profile Owner");
+  const displayName = page.getByRole("textbox", { name: "Display name", exact: true });
+  await displayName.fill("Profile Owner");
   await page
     .getByRole("button", { name: "Use orbit icon", exact: true })
     .click();
@@ -1094,9 +1095,7 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   await expect(
     page.getByRole("region", { name: "Account", exact: true }),
   ).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(
-    "Profile Owner",
-  );
+  await expect(displayName).toHaveValue("Profile Owner");
   await expect(
     page.getByRole("button", { name: "Use orbit icon", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
