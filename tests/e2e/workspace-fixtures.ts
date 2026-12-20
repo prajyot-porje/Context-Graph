@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-export const origin = "http://127.0.0.1:3100";
+import { browserFixtureOrigin as origin } from "../browser-fixture";
+export { origin };
 export async function account(page: Page) {
   const email = "workspace-" + randomBytes(6).toString("hex") + "@example.test";
   const send = await page.request.post("/api/account/send", {

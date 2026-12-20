@@ -1,5 +1,6 @@
 // Isolated real PostgreSQL and real Next.js. Never reads .env.local or a live DB URL.
 import { mailFixture } from "../tests/mail-fixture";
+import { browserFixtureOrigin, browserFixturePort } from "../tests/browser-fixture";
 import { stopTestDatabase, closeTestPool } from "../tests/database-cleanup";
 import EmbeddedPostgres from "embedded-postgres";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -39,8 +40,8 @@ Object.assign(process.env, {
   SUPABASE_DATABASE_URL: `postgres://postgres:isolated-test-password@127.0.0.1:${port}/postgres`,
   DATABASE_SSL: "false",
   BETTER_AUTH_SECRET: "isolated-test-secret-at-least-thirty-two-characters",
-  BETTER_AUTH_URL: "http://127.0.0.1:3100",
-  NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3100",
+  BETTER_AUTH_URL: browserFixtureOrigin,
+  NEXT_PUBLIC_APP_URL: browserFixtureOrigin,
   GOOGLE_CLIENT_ID: "",
   GOOGLE_CLIENT_SECRET: "",
   GEMINI_API_KEY: "",
@@ -142,7 +143,7 @@ const app = spawn(
     "--hostname",
     "127.0.0.1",
     "--port",
-    "3100",
+    browserFixturePort,
   ],
   { stdio: "inherit", env: process.env, windowsHide: true },
 );

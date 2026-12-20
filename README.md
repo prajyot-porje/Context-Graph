@@ -93,12 +93,15 @@ npm run test:e2e
 
 `npm test` includes real PostgreSQL integration tests using a temporary embedded PostgreSQL cluster on an available loopback port. `npm run test:e2e` starts a separate temporary cluster on an available loopback port, a capture-only model/OTP retrieval fixture on 3101 and SMTP fixture on 3102, and Next.js on 3100. These fixtures override database/auth/provider configuration before importing the app; they never read production data or send real emails/model calls. They do not create a production auth bypass. Both clusters are disposable. Ports must be available. On Linux, run as a normal user rather than root.
 
-For browser checks against an optimized build, run `npx tsx scripts/build-test.mts`, stop a development test server if one is using port 3100, set TEST_APP_MODE=production, then run `npm run test:e2e`. The fixture starts the optimized app from `.next-build`. The test build uses explicit isolated settings rather than .env.local credentials. Do not deploy that test-configured build.
+Set `TEST_APP_PORT` to an available loopback port if another application uses 3100. Keep that value in the same shell for the build and browser suite. Browser tests always start their own isolated server.
 
-Screenshots/logs/traces are written under `.test-output`, `test-results`, and `playwright-report` and are ignored by Git. CI runs lint, unit/database tests, a production build, and Chromium E2E tests. Browser scenarios cover manual setup and resume, actual signup/login forms, OAuth code/PKCE consent, refresh and revocation, draft review, cross-client recall, deletion, mobile layout, and access controls. External provider boundaries are local fixtures; actual Google OAuth and vendor chat UIs need separate account-authorized smoke tests.
+For browser checks against an optimized build, run `node --import tsx scripts/build-test.mts`, set `TEST_APP_MODE=production`, then run `npm run test:e2e`. The fixture starts the optimized app from `.next-build` using isolated configuration. Use this build for local and CI verification only.
+
+Screenshots, logs, and traces are written under `.test-output`, `test-results`, and `playwright-report` and are ignored by Git. The `ci` job runs lint, unit/database tests, and Chromium against the optimized build. Browser scenarios cover manual setup and resume, signup and login, OAuth consent, refresh and revocation, draft review, cross-client recall, deletion, mobile layout, and access controls. Actual Google OAuth and vendor chat UIs need separate account-authorized smoke tests.
 
 ## Release checklist
 
+- Require the GitHub `ci` check on `main` after confirming it passes. Vercel builds a preview for each PR and deploys `main`. After a successful Vercel production deployment, the `Production smoke` workflow checks the public homepage, login, and MCP discovery metadata. It can also be run manually from the Actions tab.
 - Apply and verify the additive migrations against an isolated copy first.
 - Configure stable auth/public URLs, secrets, Gmail SMTP sender/App Password, Google callback if enabled, model credentials, and CRON_SECRET.
 - Deploy to preview; verify a new account, reviewed import, and cross-client retrieval with the real Claude/ChatGPT accounts available to you.

@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
-const origin = "http://127.0.0.1:3100";
+import { browserFixtureOrigin as origin } from "../browser-fixture";
 
 async function signup(page: Page) {
   const email = `demo-${randomBytes(6).toString("hex")}@example.test`;

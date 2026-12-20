@@ -1,0 +1,34 @@
+name: Production smoke
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment_status.creator.login == 'vercel[bot]' &&
+       github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_URL: https://context-graph-amber.vercel.app
+    steps:
+      - name: Check public pages and MCP discovery
+        shell: bash
+        run: |
+          fetch() {
+            curl --fail --silent --show-error --retry 3 --max-time 15 "$APP_URL$1"
+          }
+
+          fetch / >/dev/null
+          fetch /login >/dev/null
+          fetch /.well-known/oauth-authorization-server/api/auth |
+            jq -e --arg issuer "$APP_URL/api/auth" '.issuer == $issuer'
+          fetch /.well-known/oauth-protected-resource/api/mcp |
+            jq -e --arg issuer "$APP_URL/api/auth" --arg resource "$APP_URL/api/mcp" \
+              '.resource == $resource and (.authorization_servers | index($issuer) != null)'
