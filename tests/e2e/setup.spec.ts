@@ -573,6 +573,7 @@ test("cancel, invalid input, keyboard/mobile layout, and ownership checks", asyn
 test("email signup, OTP verification and returning login through actual forms", async ({
   page,
 }) => {
+  test.setTimeout(180000);
   const email = `ui-${randomBytes(6).toString("hex")}@example.test`;
   await page.goto("/signup");
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
@@ -606,7 +607,25 @@ test("email signup, OTP verification and returning login through actual forms", 
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("test-password-123");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  async function submitLogin() {
+    const response = page.waitForResponse(
+      (result) =>
+        result.url().endsWith("/api/auth/sign-in/email") &&
+        result.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    return response;
+  }
+  let signedIn = await submitLogin();
+  if (signedIn.status() === 429) {
+    const retry = Math.min(
+      60,
+      Math.max(11, Number(signedIn.headers()["retry-after"]) || 11),
+    );
+    await page.waitForTimeout((retry + 1) * 1000);
+    signedIn = await submitLogin();
+  }
+  expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
   await expect(page).toHaveURL(/connect/);
   await page.evaluate(() => {
     localStorage.setItem("cg-theme", "dark");
