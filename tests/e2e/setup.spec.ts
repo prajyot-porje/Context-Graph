@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
-const origin = "http://127.0.0.1:3100";
+import { browserFixtureOrigin as origin } from "../browser-fixture";
 
 async function signup(page: Page) {
   const email = `demo-${randomBytes(6).toString("hex")}@example.test`;
@@ -316,10 +316,10 @@ test("fresh login never exposes an empty graph; manual context is reviewed and r
     ),
   ).toBe(false);
   await expect(
-    page.getByLabel("Settings section", { exact: true }),
+    page.getByRole("combobox", { name: "Settings section", exact: true }),
   ).toBeVisible();
   await page
-    .getByLabel("Settings section", { exact: true })
+    .getByRole("combobox", { name: "Settings section", exact: true })
     .selectOption("connections");
   await expect(
     page.getByRole("heading", { name: "Connected tools", exact: true }),
@@ -573,6 +573,7 @@ test("cancel, invalid input, keyboard/mobile layout, and ownership checks", asyn
 test("email signup, OTP verification and returning login through actual forms", async ({
   page,
 }) => {
+  test.setTimeout(180000);
   const email = `ui-${randomBytes(6).toString("hex")}@example.test`;
   await page.goto("/signup");
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
@@ -606,7 +607,25 @@ test("email signup, OTP verification and returning login through actual forms", 
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("test-password-123");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  async function submitLogin() {
+    const response = page.waitForResponse(
+      (result) =>
+        result.url().endsWith("/api/auth/sign-in/email") &&
+        result.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    return response;
+  }
+  let signedIn = await submitLogin();
+  if (signedIn.status() === 429) {
+    const retry = Math.min(
+      60,
+      Math.max(11, Number(signedIn.headers()["retry-after"]) || 11),
+    );
+    await page.waitForTimeout((retry + 1) * 1000);
+    signedIn = await submitLogin();
+  }
+  expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
   await expect(page).toHaveURL(/connect/);
   await page.evaluate(() => {
     localStorage.setItem("cg-theme", "dark");
@@ -1122,7 +1141,8 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   await expect(
     page.getByRole("region", { name: "Account", exact: true }),
   ).toHaveAttribute("aria-busy", "false");
-  await page.getByLabel("Display name", { exact: true }).fill("Profile Owner");
+  const displayName = page.getByRole("textbox", { name: "Display name", exact: true });
+  await displayName.fill("Profile Owner");
   await page
     .getByRole("button", { name: "Use orbit icon", exact: true })
     .click();
@@ -1134,9 +1154,7 @@ test("settings persist profile and appearance, revoke sessions and keys, and exp
   await expect(
     page.getByRole("region", { name: "Account", exact: true }),
   ).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(
-    "Profile Owner",
-  );
+  await expect(displayName).toHaveValue("Profile Owner");
   await expect(
     page.getByRole("button", { name: "Use orbit icon", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");

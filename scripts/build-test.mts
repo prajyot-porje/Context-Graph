@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { browserFixtureOrigin } from "../tests/browser-fixture";
 const result = spawnSync(
   process.execPath,
   ["node_modules/next/dist/bin/next", "build", ...process.argv.slice(2)],
@@ -12,8 +13,8 @@ const result = spawnSync(
         "postgres://postgres:isolated-test-password@127.0.0.1:55439/postgres",
       DATABASE_SSL: "false",
       BETTER_AUTH_SECRET: "isolated-test-secret-at-least-thirty-two-characters",
-      BETTER_AUTH_URL: "http://127.0.0.1:3100",
-      NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3100",
+      BETTER_AUTH_URL: browserFixtureOrigin,
+      NEXT_PUBLIC_APP_URL: browserFixtureOrigin,
       NEXT_PUBLIC_SUPABASE_URL: "https://fixture.invalid",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-only",
       SUPABASE_SERVICE_ROLE_KEY: "fixture-only",
