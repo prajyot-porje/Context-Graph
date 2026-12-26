@@ -1052,6 +1052,46 @@ test("switching AI cards preserves copied attempts and received drafts appear on
   await expect(page).toHaveURL(/dashboard/);
 });
 
+test("setup controls stay disabled until the page can respond", async ({
+  page,
+}) => {
+  await signup(page);
+  const headers = { Origin: origin };
+  const consent = await page.request.patch("/api/setup/status", {
+    headers,
+    data: { consentCapture: true },
+  });
+  expect(consent.ok(), await consent.text()).toBeTruthy();
+  const created = await page.request.post("/api/imports", {
+    headers,
+    data: { provider: "chatgpt" },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const attempt = (await created.json()).id;
+  // Hold every script so only the server-rendered HTML is on screen.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/connect?attempt=" + attempt, { waitUntil: "commit" });
+  const share = page.getByRole("button", {
+    name: "3 Choose what to share",
+    exact: true,
+  });
+  try {
+    await expect(share).toBeVisible();
+    await expect(share).toBeDisabled();
+  } finally {
+    release();
+  }
+  await share.click();
+  await expect(
+    page.getByText("Waiting for your approved context", { exact: true }),
+  ).toBeVisible();
+});
+
 test("settings persist profile and appearance, revoke sessions and keys, and export private context", async ({
   page,
   browser,
