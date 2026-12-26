@@ -1,7 +1,13 @@
 "use client";
 import { Brand } from "@/components/ui/Brand";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
@@ -43,6 +49,7 @@ const names = {
   manual: "your own context",
   export: "a memory export",
 };
+const neverChanges = () => () => {};
 export default function SetupClient({
   initial,
   appUrl,
@@ -55,6 +62,12 @@ export default function SetupClient({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
+  // Server-rendered controls cannot respond yet: a click before hydration is lost.
+  const hydrated = useSyncExternalStore(
+    neverChanges,
+    () => true,
+    () => false,
+  );
   const PageTag = embedded ? "div" : "main";
   const IntroTitle = embedded ? "h2" : "h1";
   const [status, setStatus] = useState(initial),
@@ -295,7 +308,7 @@ export default function SetupClient({
         <section className={s.main} aria-busy={busy}>
           <fieldset
             className={s.flowFields}
-            disabled={busy}
+            disabled={busy || !hydrated}
             onClickCapture={(event) => {
               if (busy) event.preventDefault();
             }}
